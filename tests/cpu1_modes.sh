@@ -56,14 +56,17 @@ split "CORES=2 CHAOS=7" CORES=2 CHAOS=7
 split "CORES=2 CPU1_TIMEOUT_AT=700" CORES=2 CPU1_TIMEOUT_AT=700
 unset BIN TAG
 TSAN="${CC_UB:-cc} -O1 -g -w -fsanitize=thread -Ibuild/gen -Ifirmware/src"
+# gcc 13's ThreadSanitizer (Ubuntu 24.04's cc) stops on "unexpected memory mapping" under the address randomisation of
+# recent kernels (clang 18's turns it off by itself): its runs go without it where setarch can (Linux), else as they are
+NOASLR=; setarch "$(uname -m)" -R true 2>/dev/null && NOASLR="setarch $(uname -m) -R"
 if $TSAN -o "$OUT/mix_split_tsan" tests/mix_split_test.c -lm 2>/dev/null; then
-    if env CORES=2 CHAOS=3 TSAN_OPTIONS="halt_on_error=1" "$OUT/mix_split_tsan" QUICK > "$OUT/split_tsan.log" 2>&1; then
+    if $NOASLR env CORES=2 CHAOS=3 TSAN_OPTIONS="halt_on_error=1" "$OUT/mix_split_tsan" QUICK > "$OUT/split_tsan.log" 2>&1; then
         echo "   under ThreadSanitizer (CORES=2 CHAOS=3, the splits 0, 15, -1): $(tail -n 1 "$OUT/split_tsan.log" | sed 's/.*: //'), no race"
     else
         echo "   under ThreadSanitizer: FAIL"; grep -A 12 "WARNING: ThreadSanitizer" "$OUT/split_tsan.log" | head -40; grep -v " same$" "$OUT/split_tsan.log" | head; fail=1
     fi
     if $TSAN -DMIX_PIPE=1 -o "$OUT/mix_split_pipe_tsan" tests/mix_split_test.c -lm 2>/dev/null &&
-       env CORES=2 CHAOS=3 TSAN_OPTIONS="halt_on_error=0 exitcode=66" "$OUT/mix_split_pipe_tsan" QUICK > "$OUT/split_pipe_tsan.log" 2>&1; then
+       $NOASLR env CORES=2 CHAOS=3 TSAN_OPTIONS="halt_on_error=0 exitcode=66" "$OUT/mix_split_pipe_tsan" QUICK > "$OUT/split_pipe_tsan.log" 2>&1; then
         echo "   MIX_PIPE under ThreadSanitizer (CORES=2 CHAOS=3, the splits 0, 15, -1): $(tail -n 1 "$OUT/split_pipe_tsan.log" | sed 's/.*: //'), no race"
     else
         echo "   MIX_PIPE under ThreadSanitizer: FAIL (every race)"; grep -A 12 "WARNING: ThreadSanitizer" "$OUT/split_pipe_tsan.log" | head -400; grep -v " same$" "$OUT/split_pipe_tsan.log" | head; fail=1
